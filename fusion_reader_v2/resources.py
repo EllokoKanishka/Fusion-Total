@@ -206,7 +206,9 @@ class ResourceController:
         self.bind_stt(app.stt)
         providers = getattr(app.conversation.provider, "providers", {"local": app.conversation.provider})
         for provider in [*providers.values(), *getattr(app.dictation_assistant, "providers", {}).values()]:
-            if getattr(provider, "name", "") == "ollama":
+            if getattr(provider, "name", "") == "ollama" or (
+                getattr(provider, "name", "") == "openclaw" and not getattr(provider, "cloud", True)
+            ):
                 provider.base_url = self.settings.providers.ollama_url
                 provider.availability_guard = self.available
                 provider.resource_scope = self.inference

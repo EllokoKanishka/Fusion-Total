@@ -39,6 +39,13 @@ class ProviderBundle:
     dictation_assistant: DictationAssistant | None = None
 
 
+def _openclaw_local_model(provider_prefix: str, model: str) -> str:
+    clean = str(model or "").strip()
+    if "/" in clean:
+        return clean
+    return f"{provider_prefix}/{clean}"
+
+
 def create_providers(settings: Settings) -> ProviderBundle:
     tts = AllTalkProvider(
         base_url=settings.providers.tts_url,
@@ -46,41 +53,50 @@ def create_providers(settings: Settings) -> ProviderBundle:
         timeout_seconds=settings.providers.tts_timeout_seconds,
         owner_file=settings.providers.tts_owner_file,
     )
+    local_specs = (
+        ("local", settings.providers.chat_model, None, 0, None),
+        ("deepseek", DEEPSEEK_MODEL, 8192, 0, None),
+        ("gemma", GEMMA_MODEL, 8192, 0, None),
+        # LFM reasons even when the turn requests Normal mode.
+        ("lfm", LFM_MODEL, 8192, 4096, 0.1),
+    )
+    chat_providers: dict[str, OllamaChatProvider | OpenClawChatProvider] = {}
+    for provider_id, model_name, context_length, minimum_num_predict, default_temperature in local_specs:
+        if settings.providers.local_chat_transport == "openclaw":
+            chat_providers[provider_id] = OpenClawChatProvider(
+                command=settings.providers.openclaw_command,
+                agent=settings.providers.openai_chat_agent,
+                default_model=_openclaw_local_model(settings.providers.openclaw_ollama_provider, model_name),
+                timeout_seconds=max(settings.providers.openai_chat_timeout_seconds, 180.0),
+                enabled=settings.providers.openai_chat_enabled,
+                execution_mode=settings.providers.openai_chat_execution_mode,
+                agent_dir=str(settings.providers.openai_chat_agent_dir),
+                cloud=False,
+                base_url=settings.providers.ollama_url,
+                context_length=context_length,
+                minimum_num_predict=minimum_num_predict,
+                default_temperature=default_temperature,
+            )
+        else:
+            chat_providers[provider_id] = OllamaChatProvider(
+                base_url=settings.providers.ollama_url,
+                default_model=model_name,
+                context_length=context_length,
+                minimum_num_predict=minimum_num_predict,
+                default_temperature=default_temperature,
+            )
+    chat_providers["openai"] = OpenClawChatProvider(
+        command=settings.providers.openclaw_command,
+        agent=settings.providers.openai_chat_agent,
+        default_model=settings.providers.openai_chat_model,
+        timeout_seconds=settings.providers.openai_chat_timeout_seconds,
+        enabled=settings.providers.openai_chat_enabled,
+        execution_mode=settings.providers.openai_chat_execution_mode,
+        agent_dir=str(settings.providers.openai_chat_agent_dir),
+    )
     conversation = ConversationCore(
         SelectableChatProvider(
-            {
-                "local": OllamaChatProvider(
-                    base_url=settings.providers.ollama_url,
-                    default_model=settings.providers.chat_model,
-                ),
-                "deepseek": OllamaChatProvider(
-                    base_url=settings.providers.ollama_url,
-                    default_model=DEEPSEEK_MODEL,
-                    context_length=8192,
-                ),
-                "gemma": OllamaChatProvider(
-                    base_url=settings.providers.ollama_url,
-                    default_model=GEMMA_MODEL,
-                    context_length=8192,
-                ),
-                "lfm": OllamaChatProvider(
-                    base_url=settings.providers.ollama_url,
-                    default_model=LFM_MODEL,
-                    context_length=8192,
-                    # LFM reasons even when the turn requests Normal mode.
-                    minimum_num_predict=4096,
-                    default_temperature=0.1,
-                ),
-                "openai": OpenClawChatProvider(
-                    command=settings.providers.openclaw_command,
-                    agent=settings.providers.openai_chat_agent,
-                    default_model=settings.providers.openai_chat_model,
-                    timeout_seconds=settings.providers.openai_chat_timeout_seconds,
-                    enabled=settings.providers.openai_chat_enabled,
-                    execution_mode=settings.providers.openai_chat_execution_mode,
-                    agent_dir=str(settings.providers.openai_chat_agent_dir),
-                ),
-            },
+            chat_providers,
             selected=settings.providers.chat_provider,
         )
     )

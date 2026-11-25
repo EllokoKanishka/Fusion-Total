@@ -406,6 +406,12 @@ class OpenClawChatProvider(ChatProvider):
         environment: dict[str, str] | None = None,
         execution_mode: str = "agent",
         agent_dir: str = "",
+        *,
+        cloud: bool | None = None,
+        base_url: str = "",
+        context_length: int | None = None,
+        minimum_num_predict: int = 0,
+        default_temperature: float | None = None,
     ) -> None:
         self.command = command or resolve_openclaw_command(environment)
         self.agent = str(agent or "fusion-dialogue").strip()
@@ -417,8 +423,41 @@ class OpenClawChatProvider(ChatProvider):
         if self.execution_mode not in {"agent", "infer"}:
             raise ValueError("invalid_openclaw_execution_mode")
         self.agent_dir = str(agent_dir or Path.home() / ".openclaw" / "agents" / self.agent / "agent")
+        self.cloud = (not self.default_model.startswith("ollama")) if cloud is None else bool(cloud)
+        self.base_url = str(base_url or "").rstrip("/")
+        self.context_length = context_length
+        self.minimum_num_predict = int(minimum_num_predict or 0)
+        self.default_temperature = default_temperature
+        self.used_models: set[str] = set()
+        self.availability_guard = None
+        self.resource_scope = None
         self._last_detail: str | None = None
         self._last_call_usage: dict[str, int] | None = None
+
+    def _resource_available(self) -> bool:
+        guard = getattr(self, "availability_guard", None)
+        return guard is None or bool(guard())
+
+    def _ollama_model_name(self, model_ref: str = "") -> str:
+        raw = str(model_ref or self.default_model).strip()
+        return raw.split("/", 1)[1] if "/" in raw else raw
+
+    def _resolve_model(self, model: str = "") -> str:
+        selected = str(model or "").strip()
+        if not selected:
+            return self.default_model
+        if not self.cloud and "/" not in selected and "/" in self.default_model:
+            return f"{self.default_model.split('/', 1)[0]}/{selected}"
+        return selected
+
+    def _context_window(self) -> int:
+        return self.context_length or int(environment_value("FUSION_READER_CHAT_NUM_CTX", "32768") or "32768")
+
+    def input_character_budget(self, num_predict: int | None) -> int | None:
+        if self.cloud:
+            return None
+        output = max(num_predict or DEFAULT_NORMAL_NUM_PREDICT, self.minimum_num_predict)
+        return 2 * max(512, self._context_window() - output - 256)
 
     def available(self) -> bool:
         if not self.enabled or self.agent != "fusion-dialogue":
@@ -431,13 +470,13 @@ class OpenClawChatProvider(ChatProvider):
 
     def health(self) -> dict:
         available = self.available()
-        return {
+        base_health = {
             "ok": available and not self._last_detail,
             "provider": self.name,
             "command": self.command,
             "agent": self.agent,
             "model": self.default_model,
-            "cloud": True,
+            "cloud": self.cloud,
             "execution_mode": self.execution_mode,
             "session_mode": "stateless" if self.execution_mode == "infer" else "fresh_per_turn",
             "prompt_transport": "argv" if self.execution_mode == "infer" else "file",
@@ -445,6 +484,52 @@ class OpenClawChatProvider(ChatProvider):
             "detail": (self._last_detail or ("ready" if self._last_detail == "" else "configured"))
             if available
             else ("disabled" if not self.enabled else "openclaw_unavailable"),
+        }
+        if self.cloud:
+            return base_health
+        if not self._resource_available():
+            return {
+                **base_health,
+                "ok": False,
+                "url": self.base_url,
+                "detail": "dedicated_ollama_unavailable",
+            }
+        if not available or not self.base_url:
+            return {**base_health, "url": self.base_url}
+        local_model = self._ollama_model_name()
+        try:
+            req = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return {**base_health, "ok": False, "url": self.base_url, "detail": f"http_{exc.code}"}
+        except Exception as exc:
+            return {**base_health, "ok": False, "url": self.base_url, "detail": str(exc)}
+        models = data.get("models") if isinstance(data, dict) else []
+        available_models = (
+            [str(item.get("name") or item.get("model") or "") for item in models if isinstance(item, dict)]
+            if isinstance(models, list)
+            else []
+        )
+        model_present = local_model in available_models or f"{local_model}:latest" in available_models
+        resident = None
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/api/ps", timeout=1.5) as response:
+                rows = json.load(response).get("models", [])
+            resident = any(
+                (row.get("name") or row.get("model")) == local_model for row in rows if isinstance(row, dict)
+            )
+        except Exception:
+            pass
+        return {
+            **base_health,
+            "ok": available and not self._last_detail,
+            "url": self.base_url,
+            "model_present": model_present,
+            "model_resident": resident,
+            "connection_verified": True,
+            "available_models": available_models,
+            "detail": self._last_detail or ("ready" if model_present else "model_not_installed"),
         }
 
     def _command_environment(self) -> dict[str, str]:
@@ -644,7 +729,23 @@ class OpenClawChatProvider(ChatProvider):
     def chat(
         self, messages: list[dict], model: str = "", think: bool | None = None, num_predict: int | None = None
     ) -> ChatResult:
-        result = self._chat_once(messages, model=model, think=think, num_predict=num_predict)
+        resolved_model = self._resolve_model(model)
+        if not self.cloud:
+            if not self._resource_available():
+                return ChatResult(False, model=resolved_model, detail="dedicated_ollama_unavailable")
+            local_model = self._ollama_model_name(resolved_model)
+            self.used_models.add(local_model)
+            scope = getattr(self, "resource_scope", None)
+            if scope is not None:
+                try:
+                    with scope(local_model, self.timeout_seconds):
+                        result = self._chat_once(messages, model=resolved_model, think=think, num_predict=num_predict)
+                except Exception as exc:
+                    result = ChatResult(False, model=resolved_model, detail=str(exc))
+            else:
+                result = self._chat_once(messages, model=resolved_model, think=think, num_predict=num_predict)
+        else:
+            result = self._chat_once(messages, model=resolved_model, think=think, num_predict=num_predict)
         self._last_detail = "" if result.ok else result.detail
         return result
 
@@ -653,7 +754,7 @@ class OpenClawChatProvider(ChatProvider):
     ) -> ChatResult:
         del num_predict
         started = time.perf_counter()
-        selected_model = str(model or self.default_model).strip()
+        selected_model = self._resolve_model(model)
         if not self.enabled:
             return ChatResult(False, model=selected_model, detail="openclaw_disabled")
         if not self.available():
@@ -842,7 +943,8 @@ class SelectableChatProvider(ChatProvider):
                 "id": provider_id,
                 "label": labels.get(provider_id, provider_id),
                 "model": str(getattr(provider, "default_model", "") or ""),
-                "cloud": provider_id == "openai",
+                "cloud": bool(getattr(provider, "cloud", provider_id == "openai")),
+                "via_openclaw": getattr(provider, "name", "") == "openclaw",
             }
             for provider_id, provider in self.providers.items()
         ]

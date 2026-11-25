@@ -140,7 +140,11 @@ def release_gpu_resources(app, settings, *, release_services=True) -> dict:
             result["pending"].append("owned_ollama_child")
     else:
         for provider in providers + [getattr(app, "_dictation_corrector", None)]:
-            if provider is not None and (getattr(provider, "name", "") == "ollama" or hasattr(provider, "keep_alive")):
+            if provider is not None and (
+                getattr(provider, "name", "") == "ollama"
+                or (getattr(provider, "name", "") == "openclaw" and not getattr(provider, "cloud", True))
+                or hasattr(provider, "keep_alive")
+            ):
                 result["pending"].append(
                     {
                         "resource": "shared_ollama_not_unloaded",

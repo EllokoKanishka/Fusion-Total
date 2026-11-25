@@ -524,6 +524,71 @@ class OpenAIProviderTests(unittest.TestCase):
             self.assertEqual(updated["agents"]["entries"]["main"], original["agents"]["entries"]["main"])
             self.assertEqual(updated["agents"]["entries"]["fusion-dialogue"]["tools"]["profile"], "minimal")
 
+    def test_local_openclaw_provider_respects_resource_guard_scope_and_prefix(self) -> None:
+        from contextlib import contextmanager
+        from fusion_reader_v2.composition import create_providers
+        from fusion_reader_v2.resources import ResourceController, dedicated_settings
+
+        provider = OpenClawChatProvider(
+            command="/test/openclaw",
+            default_model="ollama-fusion/gemma4:26b-a4b-it-q4_K_M",
+            cloud=False,
+            base_url="http://127.0.0.1:11435",
+            context_length=8192,
+        )
+        self.assertEqual(provider._resolve_model(""), "ollama-fusion/gemma4:26b-a4b-it-q4_K_M")
+        self.assertEqual(provider._resolve_model("qwen3:14b-q8_0"), "ollama-fusion/qwen3:14b-q8_0")
+        self.assertEqual(provider.input_character_budget(1024), 2 * (8192 - 1024 - 256))
+
+        provider.availability_guard = lambda: False
+        with mock.patch("fusion_reader_v2.conversation.run_owned") as run:
+            blocked = provider.chat([{"role": "user", "content": "Hola"}])
+        self.assertFalse(blocked.ok)
+        self.assertEqual(blocked.detail, "dedicated_ollama_unavailable")
+        self.assertFalse(provider.health()["ok"])
+        run.assert_not_called()
+
+        scoped_models: list[tuple[str, float]] = []
+
+        @contextmanager
+        def fake_scope(model_name: str, timeout: float):
+            scoped_models.append((model_name, timeout))
+            yield
+
+        provider.availability_guard = lambda: True
+        provider.resource_scope = fake_scope
+        payload = {"result": {"payloads": [{"text": "Respuesta local vía OpenClaw."}], "meta": {"agentMeta": {"model": "gemma4:26b-a4b-it-q4_K_M"}}}}
+        with mock.patch.object(provider, "available", return_value=True), mock.patch(
+            "fusion_reader_v2.conversation.run_owned",
+            return_value=subprocess.CompletedProcess([], 0, json.dumps(payload), ""),
+        ) as run:
+            ok_res = provider.chat([{"role": "user", "content": "Hola"}])
+        self.assertTrue(ok_res.ok)
+        self.assertEqual(scoped_models, [("gemma4:26b-a4b-it-q4_K_M", 180.0)])
+        self.assertIn("gemma4:26b-a4b-it-q4_K_M", provider.used_models)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "ollama-fusion/gemma4:26b-a4b-it-q4_K_M")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = dedicated_settings(
+                create_settings(
+                    repository_root=Path.cwd(),
+                    environ={"HOME": tmp, "FUSION_READER_RUNTIME_ROOT": f"{tmp}/runtime"},
+                )
+            )
+            bundle = create_providers(settings)
+            app = test_app(root=Path(tmp), conversation=bundle.conversation, register_cleanup=False)
+            try:
+                daemon = type("DummyDaemon", (), {"ready": lambda self: False})()
+                ResourceController(settings, daemon).bind(app)
+                for pid in ("local", "deepseek", "gemma", "lfm"):
+                    bound = app.conversation.provider.providers[pid]
+                    self.assertEqual(bound.base_url, "http://127.0.0.1:11435")
+                    self.assertFalse(bound.availability_guard())
+                self.assertTrue(app.conversation.provider.providers["openai"].cloud)
+            finally:
+                close_test_app(app)
+
 
 if __name__ == "__main__":
     unittest.main()

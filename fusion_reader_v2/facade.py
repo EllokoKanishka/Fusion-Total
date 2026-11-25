@@ -1463,7 +1463,19 @@ class FusionReaderV2:
         if stage == "chat":
             if clean_detail == "generation_limit":
                 return "El modelo agotó su límite de generación. Probá con un pedido más acotado."
-            cloud = str(provider or "").strip().lower() in {"openai", "openclaw"}
+            chat_provider = getattr(self.conversation, "provider", None)
+            selected_id = str(
+                getattr(chat_provider, "effective_provider", getattr(chat_provider, "selected", "")) or ""
+            ).strip().lower()
+            active_obj = getattr(chat_provider, "active", None)
+            active_is_cloud = getattr(active_obj, "cloud", None)
+            norm_provider = str(provider or "").strip().lower()
+            if norm_provider == "openai":
+                cloud = True
+            elif norm_provider == "openclaw":
+                cloud = bool(active_is_cloud) if active_is_cloud is not None else (selected_id == "openai")
+            else:
+                cloud = False
             if cloud:
                 if clean_detail == "openclaw_auth_required":
                     return (
@@ -1502,6 +1514,16 @@ class FusionReaderV2:
                 return (
                     "Me quedé sin respuesta útil del modelo local. Repetímelo en una frase corta y vuelvo a intentarlo."
                 )
+            if clean_detail == "openclaw_timeout":
+                return "El modelo local mediante OpenClaw no respondió a tiempo desde Fusion. La lectura sigue sana; probemos otra vez en unos segundos."
+            if clean_detail in {
+                "openclaw_unavailable",
+                "openclaw_config_invalid",
+                "openclaw_version_mismatch",
+                "openclaw_runtime_conflict",
+                "dedicated_ollama_unavailable",
+            }:
+                return "El modelo local mediante OpenClaw no está disponible en este momento desde Fusion. La lectura sigue sana."
             if "http_" in clean_detail or "Connection refused" in clean_detail or "timed out" in clean_detail:
                 return "El modelo local de diálogo no respondió a tiempo desde Fusion. La lectura sigue sana; probemos otra vez en unos segundos."
             return "Se cayó el diálogo local justo cuando estaba respondiendo. La lectura sigue sana; si querés, repetímelo y lo intento de nuevo."

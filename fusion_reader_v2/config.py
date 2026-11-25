@@ -184,6 +184,8 @@ class ProviderSettings:
     openclaw_retries: int
     openclaw_enabled: bool
     stt_server_model: str = ""
+    openclaw_ollama_provider: str = "ollama-fusion"
+    local_chat_transport: str = "openclaw"
 
     def validate(self, ports: PortSettings) -> None:
         parsed = urlparse(self.tts_url)
@@ -212,6 +214,10 @@ class ProviderSettings:
             raise ConfigurationError("Fusion OpenAI dialogue agent directory must belong to fusion-dialogue")
         if self.openclaw_agent != "fusion-research":
             raise ConfigurationError("Fusion external research must use the fusion-research OpenClaw agent")
+        if self.local_chat_transport not in {"openclaw", "ollama"}:
+            raise ConfigurationError("invalid local chat transport")
+        if not str(self.openclaw_ollama_provider or "").strip() or "/" in str(self.openclaw_ollama_provider):
+            raise ConfigurationError("invalid openclaw ollama provider")
 
 
 @dataclass(frozen=True)
@@ -401,6 +407,8 @@ def create_settings(
             openclaw_retries=_integer(env, "FUSION_READER_OPENCLAW_RETRIES", 2, minimum=1),
             openclaw_enabled=_truthy(env.get("FUSION_READER_OPENCLAW_ENABLED"), default=True),
             stt_server_model=env.get("FUSION_READER_STT_SERVER_MODEL") or env.get("FUSION_READER_STT_MODEL", ""),
+            openclaw_ollama_provider=(env.get("FUSION_READER_OPENCLAW_OLLAMA_PROVIDER") or "ollama-fusion").strip(),
+            local_chat_transport=(env.get("FUSION_READER_LOCAL_CHAT_TRANSPORT") or "openclaw").strip().lower(),
         ),
         limits=LimitSettings(
             upload_max_bytes=_integer(env, "FUSION_READER_UPLOAD_MAX_BYTES", 128 * 1024 * 1024, minimum=1),

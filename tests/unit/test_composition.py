@@ -8,6 +8,7 @@ from pathlib import Path
 from fusion_reader_v2 import ConversationCore, ExternalResearchResult, NullChatProvider, NullExternalResearchBridge
 from fusion_reader_v2.composition import ProviderBundle, create_fusion_reader, create_http_server, create_providers
 from fusion_reader_v2.config import create_settings
+from fusion_reader_v2.conversation import OllamaChatProvider, OpenClawChatProvider
 from fusion_reader_v2.dialogue import NullSTTProvider
 from fusion_reader_v2.dialogue import AutoSTTProvider, FasterWhisperServerSTTProvider, WhisperCliSTTProvider
 from fusion_reader_v2.local_web_bridge import AutoExternalResearchBridge, SearxngResearchBridge
@@ -47,21 +48,42 @@ class CompositionTests(unittest.TestCase):
             settings = self._settings(Path(tmp))
             provider = create_providers(settings).conversation.provider
             models = {
-                "gemma": "gemma4:26b-a4b-it-q4_K_M",
-                "lfm": "lfm2.5:24b-a2b-q4_K_M",
+                "local": "ollama-fusion/qwen3:14b-q8_0",
+                "deepseek": "ollama-fusion/deepseek-r1:32b",
+                "gemma": "ollama-fusion/gemma4:26b-a4b-it-q4_K_M",
+                "lfm": "ollama-fusion/lfm2.5:24b-a2b-q4_K_M",
             }
             for provider_id, model in models.items():
-                with self.subTest(provider=provider_id):
+                with self.subTest(transport="openclaw", provider=provider_id):
                     provider.select(provider_id)
+                    self.assertIsInstance(provider.active, OpenClawChatProvider)
                     self.assertEqual(provider.default_model, model)
+                    self.assertFalse(provider.active.cloud)
                     self.assertEqual(provider.active.base_url, settings.providers.ollama_url)
-                    self.assertEqual(provider.active.context_length, 8192)
+                    self.assertEqual(provider.active.context_length, None if provider_id == "local" else 8192)
                     self.assertEqual(provider.active.minimum_num_predict, 4096 if provider_id == "lfm" else 0)
                     self.assertEqual(provider.active.default_temperature, 0.1 if provider_id == "lfm" else None)
                     entry = next(row for row in provider.catalog() if row["id"] == provider_id)
                     self.assertFalse(entry["cloud"])
+                    self.assertTrue(entry["via_openclaw"])
             with self.assertRaisesRegex(ValueError, "invalid_chat_provider"):
                 provider.select("command-r")
+
+            direct_settings = create_settings(
+                repository_root=Path.cwd(),
+                environ={
+                    "HOME": str(Path(tmp)),
+                    "FUSION_READER_RUNTIME_ROOT": str(Path(tmp) / "runtime"),
+                    "FUSION_READER_LIBRARY_ROOT": str(Path(tmp) / "library"),
+                    "FUSION_READER_DOWNLOADS_ROOT": str(Path(tmp) / "downloads"),
+                    "FUSION_READER_LOCAL_CHAT_TRANSPORT": "ollama",
+                },
+            )
+            direct_provider = create_providers(direct_settings).conversation.provider
+            for provider_id in ("local", "deepseek", "gemma", "lfm"):
+                with self.subTest(transport="ollama", provider=provider_id):
+                    direct_provider.select(provider_id)
+                    self.assertIsInstance(direct_provider.active, OllamaChatProvider)
 
     def test_dictation_assistant_selection_is_independent_from_dialogue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
