@@ -14,6 +14,7 @@ const ELEMENT_IDS = [
   'audioExportBlockWrap', 'audioExportBlockInput', 'audioExportRangeWrap', 'audioExportStartInput',
   'audioExportEndInput', 'audioExportBtn', 'audioExportCancelBtn', 'audioExportInfo',
   'audioExportDownload', 'notesSummary', 'noteInput', 'saveNoteBtn', 'notesInfo', 'notesList', 'legacyNotes', 'legacyNotesList',
+  'readerAppearanceToggle', 'readerAppearance', 'readerTextColor', 'readerTextFont', 'readerTextSize',
   'docTitle', 'docMeta', 'readerToggle', 'chunk', 'readerControls', 'readerEditor', 'readerEditText',
   'readerEditOpen', 'readerEditSave', 'readerEditCancel', 'readerEditStatus', 'ttsChip', 'ttsDot', 'ttsStatus', 'sttChip', 'sttDot', 'sttStatus',
   'log', 'player', 'readerPlayerToggleBtn', 'readerPlayerSeek', 'readerPlayerTime', 'prevBtn', 'readBtn', 'repeatBtn', 'nextBtn', 'jumpInput', 'jumpBtn',

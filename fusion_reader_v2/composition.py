@@ -24,7 +24,7 @@ from .openclaw_bridge import (
     OpenClawResearchBridge,
 )
 from .tts import AllTalkProvider, AudioCache, TTSProvider
-from .turn_provider import DEEPSEEK_MODEL, GEMMA_MODEL, LFM_MODEL
+from .turn_provider import DEEPSEEK_MODEL, GEMMA_MODEL, INKLING_MODEL, LFM_MODEL
 
 if TYPE_CHECKING:
     from http.server import ThreadingHTTPServer
@@ -41,9 +41,10 @@ class ProviderBundle:
 
 def _openclaw_local_model(provider_prefix: str, model: str) -> str:
     clean = str(model or "").strip()
-    if "/" in clean:
+    prefix = f"{provider_prefix}/"
+    if not clean or clean.startswith(prefix):
         return clean
-    return f"{provider_prefix}/{clean}"
+    return f"{prefix}{clean}"
 
 
 def create_providers(settings: Settings) -> ProviderBundle:
@@ -54,14 +55,15 @@ def create_providers(settings: Settings) -> ProviderBundle:
         owner_file=settings.providers.tts_owner_file,
     )
     local_specs = (
-        ("local", settings.providers.chat_model, None, 0, None),
-        ("deepseek", DEEPSEEK_MODEL, 8192, 0, None),
-        ("gemma", GEMMA_MODEL, 8192, 0, None),
+        ("local", settings.providers.chat_model, None, 0, None, True),
+        ("deepseek", DEEPSEEK_MODEL, 8192, 0, None, True),
+        ("gemma", GEMMA_MODEL, 8192, 0, None, True),
         # LFM reasons even when the turn requests Normal mode.
-        ("lfm", LFM_MODEL, 8192, 4096, 0.1),
+        ("lfm", LFM_MODEL, 8192, 4096, 0.1, True),
+        ("inkling", INKLING_MODEL, 8192, 4096, None, False),
     )
     chat_providers: dict[str, OllamaChatProvider | OpenClawChatProvider] = {}
-    for provider_id, model_name, context_length, minimum_num_predict, default_temperature in local_specs:
+    for provider_id, model_name, context_length, minimum_num_predict, default_temperature, supports_thinking in local_specs:
         if settings.providers.local_chat_transport == "openclaw":
             chat_providers[provider_id] = OpenClawChatProvider(
                 command=settings.providers.openclaw_command,
@@ -76,6 +78,7 @@ def create_providers(settings: Settings) -> ProviderBundle:
                 context_length=context_length,
                 minimum_num_predict=minimum_num_predict,
                 default_temperature=default_temperature,
+                supports_thinking=supports_thinking,
             )
         else:
             chat_providers[provider_id] = OllamaChatProvider(

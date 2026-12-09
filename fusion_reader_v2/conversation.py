@@ -412,6 +412,7 @@ class OpenClawChatProvider(ChatProvider):
         context_length: int | None = None,
         minimum_num_predict: int = 0,
         default_temperature: float | None = None,
+        supports_thinking: bool = True,
     ) -> None:
         self.command = command or resolve_openclaw_command(environment)
         self.agent = str(agent or "fusion-dialogue").strip()
@@ -428,6 +429,7 @@ class OpenClawChatProvider(ChatProvider):
         self.context_length = context_length
         self.minimum_num_predict = int(minimum_num_predict or 0)
         self.default_temperature = default_temperature
+        self.supports_thinking = bool(supports_thinking)
         self.used_models: set[str] = set()
         self.availability_guard = None
         self.resource_scope = None
@@ -440,14 +442,20 @@ class OpenClawChatProvider(ChatProvider):
 
     def _ollama_model_name(self, model_ref: str = "") -> str:
         raw = str(model_ref or self.default_model).strip()
-        return raw.split("/", 1)[1] if "/" in raw else raw
+        if "/" in self.default_model:
+            prefix = f"{self.default_model.split('/', 1)[0]}/"
+            if raw.startswith(prefix):
+                return raw[len(prefix) :]
+        return raw
 
     def _resolve_model(self, model: str = "") -> str:
         selected = str(model or "").strip()
         if not selected:
             return self.default_model
-        if not self.cloud and "/" not in selected and "/" in self.default_model:
-            return f"{self.default_model.split('/', 1)[0]}/{selected}"
+        if not self.cloud and "/" in self.default_model:
+            prefix = f"{self.default_model.split('/', 1)[0]}/"
+            if not selected.startswith(prefix):
+                return f"{prefix}{selected}"
         return selected
 
     def _context_window(self) -> int:
@@ -762,7 +770,7 @@ class OpenClawChatProvider(ChatProvider):
         prompt = self._messages_as_prompt(messages)
         env = self._command_environment()
         thinking = "off"
-        if bool(think):
+        if bool(think) and self.supports_thinking:
             thinking = environment_value("FUSION_READER_OPENAI_THINKING_LEVEL", "medium") or "medium"
         temp_path = ""
         try:
@@ -936,6 +944,7 @@ class SelectableChatProvider(ChatProvider):
             "deepseek": "DeepSeek R1 32B",
             "gemma": "Gemma 4 26B Q4",
             "lfm": "LFM2.5 24B Q4",
+            "inkling": "Inkling 2 Mini Uncensored",
             "openai": "OpenAI vía OpenClaw",
         }
         return [
@@ -965,7 +974,7 @@ class SelectableChatProvider(ChatProvider):
     ) -> ChatResult:
         selected_model = str(model or "").strip()
         provider_id = self.effective_provider
-        if provider_id in {"gemma", "lfm", "deepseek"} or (
+        if provider_id in {"gemma", "lfm", "deepseek", "inkling"} or (
             provider_id == "openai" and selected_model and not selected_model.startswith("openai/")
         ):
             selected_model = ""

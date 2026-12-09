@@ -81,6 +81,40 @@ let savedHighlightColor = 'green';
 try { savedHighlightColor = window.localStorage.getItem(HIGHLIGHT_COLOR_STORAGE_KEY) || 'green'; } catch (_) {}
 setHighlightColor(savedHighlightColor, { persist: false });
 els.readingHighlightColor.addEventListener('change', () => setHighlightColor(els.readingHighlightColor.value));
+const readerAppearanceFields = [
+  [els.readerTextColor, 'color'],
+  [els.readerTextFont, 'font'],
+  [els.readerTextSize, 'size']
+];
+for (const [field, preference] of readerAppearanceFields) {
+  const storageKey = `pandafusion.reader.text.${preference}.v1`;
+  try { field.value = window.localStorage.getItem(storageKey) || 'default'; } catch (_) {}
+  if (!field.value) field.value = 'default';
+
+  const apply = () => {
+    if (preference === 'size') {
+      if (field.value === 'default') els.chunk.style.removeProperty('--reader-text-size');
+      else els.chunk.style.setProperty('--reader-text-size', `${field.value}px`);
+    } else {
+      els.chunk.setAttribute(`data-text-${preference}`, field.value);
+    }
+  };
+  apply();
+  field.addEventListener('change', () => {
+    apply();
+    try { window.localStorage.setItem(storageKey, field.value); } catch (_) {}
+  });
+}
+function setReaderAppearanceOpen(open) {
+  els.readerAppearance.hidden = !open;
+  els.readerAppearanceToggle.setAttribute('aria-expanded', String(open));
+}
+els.readerAppearanceToggle.addEventListener('click', () => setReaderAppearanceOpen(els.readerAppearance.hidden));
+els.readerAppearance.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  setReaderAppearanceOpen(false);
+  els.readerAppearanceToggle.focus();
+});
 const pandaDialog = createPandaDialog();
 initializeSkin();
 let status = null;

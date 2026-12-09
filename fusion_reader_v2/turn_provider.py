@@ -9,7 +9,8 @@ from uuid import UUID
 DEEPSEEK_MODEL = "deepseek-r1:32b"
 GEMMA_MODEL = "gemma4:26b-a4b-it-q4_K_M"
 LFM_MODEL = "lfm2.5:24b-a2b-q4_K_M"
-LABORATORY_LOCAL_PROVIDERS = frozenset({"local", "deepseek", "gemma", "lfm"})
+INKLING_MODEL = "socialnetwooky/inkling-2-abliterated_orca:16g"
+LABORATORY_LOCAL_PROVIDERS = frozenset({"local", "deepseek", "gemma", "lfm", "inkling"})
 LABORATORY_PROVIDERS = LABORATORY_LOCAL_PROVIDERS | {"openai"}
 
 

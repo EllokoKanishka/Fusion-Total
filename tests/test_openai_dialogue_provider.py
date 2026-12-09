@@ -581,7 +581,7 @@ class OpenAIProviderTests(unittest.TestCase):
             try:
                 daemon = type("DummyDaemon", (), {"ready": lambda self: False})()
                 ResourceController(settings, daemon).bind(app)
-                for pid in ("local", "deepseek", "gemma", "lfm"):
+                for pid in ("local", "deepseek", "gemma", "lfm", "inkling"):
                     bound = app.conversation.provider.providers[pid]
                     self.assertEqual(bound.base_url, "http://127.0.0.1:11435")
                     self.assertFalse(bound.availability_guard())

@@ -124,6 +124,7 @@
             <option value="deepseek">IA: DeepSeek R1 32B</option>
             <option value="gemma">IA: Gemma 4 26B Q4</option>
             <option value="lfm">IA: LFM2.5 24B Q4</option>
+            <option value="inkling">IA: Inkling 2 Mini Uncensored</option>
             <option value="openai" selected>IA: OpenAI</option>
           </select>
           <details id="openaiUsageMenu" class="skins-menu">
@@ -177,7 +178,47 @@
               <option value="off">Desactivado</option>
             </select>
           </label>
+          <button id="readerAppearanceToggle" class="compact-btn reader-appearance-toggle" type="button" aria-expanded="false" aria-controls="readerAppearance">Texto</button>
           <button id="readerEditOpen" class="compact-btn" type="button" disabled>Editar texto</button>
+        </div>
+        <div id="readerAppearance" class="reader-appearance" role="group" aria-label="Apariencia del texto" hidden>
+          <label>
+            Color del texto
+            <select id="readerTextColor" class="compact-select">
+              <option value="default">Del tema</option>
+              <option value="neutral">Neutro</option>
+              <option value="sepia">Sepia</option>
+              <option value="cyan">Celeste</option>
+              <option value="green">Verde</option>
+              <option value="pink">Rosa</option>
+              <option value="violet">Violeta</option>
+            </select>
+          </label>
+          <label>
+            Fuente
+            <select id="readerTextFont" class="compact-select">
+              <option value="default">Del tema</option>
+              <option value="sans">Sans serif</option>
+              <option value="georgia">Georgia</option>
+              <option value="narrow">Sans condensada</option>
+              <option value="times">Times New Roman</option>
+              <option value="mono">Monoespaciada</option>
+            </select>
+          </label>
+          <label>
+            Tamaño
+            <select id="readerTextSize" class="compact-select">
+              <option value="default">Del tema</option>
+              <option value="16">16 px</option>
+              <option value="18">18 px</option>
+              <option value="20">20 px</option>
+              <option value="22">22 px</option>
+              <option value="24">24 px</option>
+              <option value="28">28 px</option>
+              <option value="32">32 px</option>
+              <option value="36">36 px</option>
+            </select>
+          </label>
         </div>
         <div class="reader-player" aria-label="Controles de lectura">
           <button id="readerPlayerToggleBtn" class="compact-btn" type="button" disabled>▶ Reproducir</button>
